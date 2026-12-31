@@ -83,3 +83,6 @@ form{display:grid;gap:16px}label,.lab{display:block;font-weight:700;margin-botto
 .busy{position:fixed;inset:0;z-index:20;display:grid;place-content:center;text-align:center;background:#f4f4f4e6}
 main>.err{margin-bottom:16px}.card img,.hero,.film img,.pick img{background:var(--off)}
 .pick strong{font-weight:700}
+/* iPhone Safari 的日期欄位會忽略 box-sizing 而超出外框，改用自訂外觀 */
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;margin:0;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:1.65em}
