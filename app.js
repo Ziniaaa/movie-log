@@ -1,6 +1,6 @@
 import { OWNER, DATA_REPO } from './config.js';
 import { keys, checkRepo, checkTmdb, loadData, saveData, putPoster, getPoster, searchFilm, filmDetail, tmdbImg } from './api.js';
-import { TPL, cv, fd, fontsFor, blankPoster, cover, drawStory } from './story.js';
+import { TPL, cv, fd, fontsFor, blankPoster, cover, drawStory } from './story.js?v=5';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -104,7 +104,7 @@ function detail(r) {
 }
 
 // 串流平台的快速選項，依顯示順序
-const PLATFORMS = ['Netflix', 'Disney+', 'Apple TV+', 'friDay影音', 'HBO+'];
+const PLATFORMS = ['Netflix', 'Disney+', 'Apple TV+', 'friDay影音', 'MOD'];
 
 // ---------- 新增／編輯 ----------
 let editing = null; // 編輯中尚未儲存的內容，查找電影後返回時沿用
