@@ -103,6 +103,9 @@ function detail(r) {
   };
 }
 
+// 串流平台的快速選項，依顯示順序
+const PLATFORMS = ['Netflix', 'Disney+', 'Apple TV+', 'friDay影音', 'HBO+'];
+
 // ---------- 新增／編輯 ----------
 let editing = null; // 編輯中尚未儲存的內容，查找電影後返回時沿用
 function form(r, msg) {
@@ -115,7 +118,7 @@ function form(r, msg) {
   app.innerHTML = `<form id="fm" novalidate>
  <div class="box"><label for="title">中文片名</label><input id="title" placeholder="輸入完整中文片名" autocomplete="off">${r ? '<p class="sub hint">選錯電影時，可以改片名後重新查找。</p><button type="button" id="refind" style="margin-top:10px">重新查找電影</button>' : ''}</div>
  <div class="box"><label for="date">觀影日期</label><input id="date" type="date"></div>
- <div class="box"><span class="lab">觀影地點</span><div class="two"><button type="button" class="chip" data-k="影院">影院</button><button type="button" class="chip" data-k="串流">串流</button></div><input id="place" style="margin-top:8px" aria-label="戲院或平台名稱"></div>
+ <div class="box"><span class="lab">觀影地點</span><div class="two"><button type="button" class="chip" data-k="影院">影院</button><button type="button" class="chip" data-k="串流">串流</button></div><input id="place" style="margin-top:8px" aria-label="戲院或平台名稱"><div class="row" id="plat" role="group" aria-label="常見串流平台" style="margin-top:12px" hidden></div></div>
  <div class="box"><span class="lab">評分 <span class="opt">選填，點星星左半邊是半顆</span></span><div class="row rate" id="rate"></div></div>
  <div class="box"><label for="note">觀影心得 <span class="opt">選填</span></label><textarea id="note"></textarea></div>
  <div class="box"><label for="who">一起看的人 <span class="opt">選填</span></label><input id="who"></div>
@@ -123,14 +126,19 @@ function form(r, msg) {
  <p class="err" id="err" role="alert" hidden></p>
  <div class="row act" style="margin-top:4px"><button class="hot">${r ? '儲存變更' : '儲存並查找電影'}</button><button type="button" id="cancel">取消</button></div></form>`;
   const err = m => { $('#err').hidden = !m; $('#err').textContent = m || ''; if (m) $('#err').scrollIntoView({ block: 'center' }) };
+  let openPlat = false; // 點過輸入框後才展開，之後保持展開，避免版面跳動
   const sync = () => {
     $('#have').innerHTML = pool.map((t, i) => `<button type="button" class="chip" data-h="${i}" aria-pressed="${d.tags.includes(t)}">${esc(t)}</button>`).join(''); $('#tl').hidden = !pool.length;
     app.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === d.kind));
     $('#place').placeholder = d.kind === '影院' ? '戲院名稱，例如 信義威秀（選填）' : '平台名稱，例如 Netflix（選填）';
+    $('#plat').hidden = d.kind !== '串流' || !openPlat;
+    $('#plat').innerHTML = PLATFORMS.map((p, i) => `<button type="button" class="chip" data-pl="${i}" aria-pressed="${d.place.trim() === p}">${esc(p)}</button>`).join('');
     $('#rate').innerHTML = [1, 2, 3, 4, 5].map(i => `<span class="s">${SV(fillOf(d.rate, i))}${[i - .5, i].map(v => `<button type="button" data-r="${v}" aria-label="${v} 顆星" aria-pressed="${v === d.rate}"></button>`).join('')}</span>`).join('') + `<output>${d.rate ? d.rate + ' 顆星' : '未評分'}</output>${d.rate ? '<button type="button" class="plain" data-r="0">清除</button>' : ''}`;
     keep();
   };
   for (const i of ['title', 'date', 'place', 'note', 'who']) { $('#' + i).value = d[i] || ''; $('#' + i).oninput = e => { d[i] = e.target.value; keep() } }
+  $('#place').onfocus = () => { if (d.kind === '串流' && !openPlat) { openPlat = true; sync() } };
+  $('#place').addEventListener('input', () => { if (openPlat) sync() });
   $('#tags').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addTags(); sync() } };
   sync(); if (msg) err(msg);
   const values = () => ({ date: d.date, kind: d.kind, place: d.place.trim(), rate: d.rate, who: d.who.trim(), note: d.note.trim(), tags: [...d.tags] });
@@ -139,6 +147,7 @@ function form(r, msg) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'addtag') { addTags(); sync(); $('#tags').focus() }
     if (b.dataset.h) { const t = pool[b.dataset.h]; d.tags = d.tags.includes(t) ? d.tags.filter(x => x !== t) : [...d.tags, t]; sync(); $(`[data-h="${b.dataset.h}"]`).focus({ preventScroll: true }) }
+    if (b.dataset.pl) { const p = PLATFORMS[b.dataset.pl]; d.place = d.place.trim() === p ? '' : p; $('#place').value = d.place; $('#place').blur(); sync() }
     if (b.dataset.k) { d.kind = b.dataset.k; sync() }
     if (b.dataset.r) { d.rate = +b.dataset.r; sync(); $('#rate [aria-pressed=true]')?.focus({ preventScroll: true }) }
     if (b.id === 'refind' && valid()) find(d.title.trim(), values(), r, true);
