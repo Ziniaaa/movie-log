@@ -15,6 +15,7 @@ const today = () => { const d = new Date; return [d.getFullYear(), String(d.getM
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h };
 const split = t => [...new Set(String(t || '').split(/[、,，]/).map(s => s.trim()).filter(Boolean))];
 const busy = t => { $('#busy').hidden = !t; $('#busyt').textContent = t || '' };
+const ask = (msg, label, yes) => { $('#dmsg').textContent = msg; $('#dyes').textContent = label; $('#dlg').showModal(); $('#dyes').onclick = () => { $('#dlg').close(); yes() } };
 const showErr = e => { if (!e.friendly) console.error(e); return e.friendly ? e.message : '發生未預期的問題，請重新整理後再試。' };
 const load = src => new Promise((ok, no) => { const i = new Image; i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = src });
 const saveDraft = () => { try { st.draft ? localStorage.setItem('movielog.draft', JSON.stringify(st.draft)) : localStorage.removeItem('movielog.draft') } catch {} };
@@ -92,13 +93,12 @@ function detail(r) {
     if (i === 'st') go('story-' + r.id);
     if (i === 'ed') go('edit-' + r.id);
     if (i === 'del') {
-      $('#dmsg').textContent = `要刪除「${f.title}」${fd(r.date)} 的記錄嗎？`; $('#dlg').showModal();
-      $('#dyes').onclick = async () => {
-        $('#dlg').close(); busy('正在刪除');
+      ask(`要刪除「${f.title}」${fd(r.date)} 的記錄嗎？`, '刪除', async () => {
+        busy('正在刪除');
         try { await commit(d => { d.records = d.records.filter(x => x.id !== r.id); prune(d) }, `刪除：${f.title}`); go('list') }
         catch (x) { $('#err').textContent = showErr(x); $('#err').hidden = false }
         busy();
-      };
+      });
     }
   };
 }
@@ -234,10 +234,47 @@ function storyView(r) {
   draw();
 }
 
+// ---------- 管理標籤 ----------
+function tagsView(edit, msg, val) {
+  const cnt = {}; st.data.records.forEach(r => r.tags.forEach(t => cnt[t] = (cnt[t] || 0) + 1));
+  const L = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b, 'zh-Hant'));
+  app.innerHTML = (msg ? `<p class="err" role="alert">${esc(msg)}</p>` : '') + (L.length ? `<p class="sub" style="margin-bottom:16px">修改會套用到所有用到這個標籤的記錄。改成已有的名稱，兩個標籤就會合併。</p><div class="box taglist">${L.map((t, i) => t === edit
+    ? `<form id="tf"><label for="tn">「${esc(t)}」改成</label><input id="tn" autocomplete="off"><p class="err" id="err" role="alert" hidden></p><div class="row"><button class="hot">儲存</button><button type="button" id="tc">取消</button></div></form>`
+    : `<div class="tagrow"><span><strong>${esc(t)}</strong><span class="sub">${cnt[t]} 筆記錄</span></span><button data-e="${i}" aria-label="修改標籤 ${esc(t)}">改名</button><button class="plain warn" data-d="${i}" aria-label="刪除標籤 ${esc(t)}">刪除</button></div>`).join('')}</div>` : '<div class="empty"><p>還沒有標籤。新增或編輯記錄時可以加上標籤。</p></div>');
+  // to 為 null 代表刪除
+  const apply = async (from, to) => {
+    const swap = a => [...new Set(a.flatMap(t => t === from ? (to === null ? [] : [to]) : [t]))], me = run;
+    busy(to === null ? '正在刪除標籤' : '正在更新標籤');
+    try {
+      await commit(d => d.records.forEach(r => r.tags = swap(r.tags)), to === null ? `刪除標籤：${from}` : `標籤改名：${from} → ${to}`);
+      st.tags = swap(st.tags); if (st.draft?.tags) { st.draft.tags = swap(st.draft.tags); saveDraft() }
+      busy(); if (me === run) tagsView();
+    } catch (x) { busy(); if (me === run) tagsView(to === null ? null : from, showErr(x) + ' 標籤沒有變動。', to) }
+  };
+  app.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.e) tagsView(L[b.dataset.e]);
+    if (b.id === 'tc') tagsView();
+    if (b.dataset.d) { const t = L[b.dataset.d]; ask(`要刪除標籤「${t}」嗎？會從 ${cnt[t]} 筆記錄上移除，記錄本身會保留。`, '刪除', () => apply(t, null)) }
+  };
+  if ($('#tf')) {
+    $('#tn').value = val || edit; $('#tn').focus();
+    $('#tf').onsubmit = e => {
+      e.preventDefault(); const to = $('#tn').value.trim();
+      const m = !to ? '請輸入標籤名稱。' : /[、,，]/.test(to) ? '標籤名稱不能有頓號或逗號。' : '';
+      if (m) { $('#err').textContent = m; $('#err').hidden = false; return }
+      if (to === edit) return tagsView();
+      if (cnt[to]) return ask(`已經有「${to}」這個標籤了。要把「${edit}」併入「${to}」嗎？合併後無法自動分開。`, '合併', () => apply(edit, to));
+      apply(edit, to);
+    };
+  }
+}
+
 // ---------- 設定 ----------
 function settings(msg) {
   const has = keys.get('gh') && keys.get('tmdb');
   app.innerHTML = `${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}<div class="box"><p>${has ? '這台裝置已經設定好了。要更換時，在下面貼上新的，留空就沿用原本的。' : '每台裝置只需設定一次。內容只存在這台裝置的瀏覽器，請不要在共用電腦上設定。'}</p><form id="sf" style="margin-top:20px" autocomplete="off"><div><label for="s1">GitHub 權杖</label><input id="s1" type="password" autocomplete="off" placeholder="${keys.get('gh') ? '已設定' : 'github_pat_ 開頭'}"><p class="sub hint">只需要 ${esc(OWNER)}/${esc(DATA_REPO)} 這個 repo 的 Contents 讀寫權限。</p></div><div><label for="s2">TMDB 金鑰</label><input id="s2" type="password" autocomplete="off" placeholder="${keys.get('tmdb') ? '已設定' : 'API 金鑰或讀取權杖都可以'}"></div><p class="err" id="err" role="alert" hidden></p><div class="row act" style="margin-top:4px"><button class="hot">檢查並儲存</button></div></form></div>
+ ${has ? '<h2 class="tab">標籤</h2><div class="box"><p>修改標籤文字、合併或刪除標籤。</p><button id="gotags" style="margin-top:16px">管理標籤</button></div>' : ''}
  ${keys.get('gh') || keys.get('tmdb') ? '<h2 class="tab">清除這台裝置的設定</h2><div class="box"><p>只會移除這個瀏覽器裡的權杖、金鑰和草稿，GitHub 上的記錄不受影響。</p><button id="wipe" style="margin-top:16px">清除設定</button></div>' : ''}
  <h2 class="tab">電影資料來源</h2><div class="box credit"><img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB"><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p class="sub">本網站使用 TMDB API，但未經 TMDB 認可或認證。</p></div>`;
   $('#sf').onsubmit = async e => {
@@ -248,7 +285,7 @@ function settings(msg) {
     try { await checkRepo(a); await checkTmdb(b); keys.set('gh', a); keys.set('tmdb', b); st.data = (await loadData()).data; busy(); go('list') }
     catch (x) { busy(); err(showErr(x)) }
   };
-  app.onclick = e => { if (e.target.id === 'wipe') { keys.set('gh', ''); keys.set('tmdb', ''); st.draft = null; saveDraft(); st.data = null; go('setup') } };
+  app.onclick = e => { if (e.target.id === 'gotags') go('tags'); if (e.target.id === 'wipe') { keys.set('gh', ''); keys.set('tmdb', ''); st.draft = null; saveDraft(); st.data = null; go('setup') } };
 }
 
 // ---------- 切換畫面 ----------
@@ -263,11 +300,11 @@ async function route() {
     try { const x = await loadData(); if (me !== run) return; st.data = x.data }
     catch (x) { if (me !== run) return; app.innerHTML = `<p class="err" role="alert">${esc(showErr(x))}</p><div class="row"><button id="again">再試一次</button><button id="gs">前往設定</button></div>`; app.onclick = e => { if (e.target.id === 'again') route(); if (e.target.id === 'gs') go('setup') }; return }
   }
-  const m = h.match(/^(m|edit|story)-(\w+)$/), r = m && st.data.records.find(x => x.id === m[2]), v = r ? m[1] : h === 'new' ? 'new' : 'list';
-  head(v, { list: "Z's Movie Log", m: '', edit: '編輯記錄', story: '製作限動圖', new: '新增記錄' }[v]);
+  const m = h.match(/^(m|edit|story)-(\w+)$/), r = m && st.data.records.find(x => x.id === m[2]), v = r ? m[1] : h === 'new' || h === 'tags' ? h : 'list';
+  head(v, { list: "Z's Movie Log", m: '', edit: '編輯記錄', story: '製作限動圖', new: '新增記錄', tags: '管理標籤' }[v]);
   if (v !== 'edit') editing = null;
-  $('#back0').onclick = () => go(v === 'edit' || v === 'story' ? 'm-' + r.id : 'list');
-  if (v === 'm') detail(r); else if (v === 'edit') form(r); else if (v === 'story') storyView(r); else if (v === 'new') form(); else list();
+  $('#back0').onclick = () => go(v === 'edit' || v === 'story' ? 'm-' + r.id : v === 'tags' ? 'setup' : 'list');
+  if (v === 'm') detail(r); else if (v === 'edit') form(r); else if (v === 'story') storyView(r); else if (v === 'new') form(); else if (v === 'tags') tagsView(); else list();
 }
 $('#tonew').onclick = () => go('new'); $('#toset').onclick = () => go('setup'); $('#dno').onclick = () => $('#dlg').close();
 addEventListener('hashchange', route);
